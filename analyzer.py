@@ -22,11 +22,9 @@ Resume behavior:
     interrupted or quota-limited run never pays for finished work twice.
 """
 
-import sys
-sys.stdout.reconfigure(encoding='utf-8')
-sys.stderr.reconfigure(encoding='utf-8')
 import os
 import re
+import sys
 import time
 from transcript_fetcher import fetch_transcript_from_gdrive
 from report_generator import generate_report, LEAK_MARKERS, REQUIRED_SECTIONS
@@ -135,7 +133,7 @@ def process_single_link(gdrive_url: str, index: int = 1, total: int = 1,
 
     elapsed = time.time() - start_time
     print(f"\n[DONE] Link {index}/{total} processed in {elapsed:.1f} seconds")
-    print(f"    Markdown: {REPORTS_DIR}\\{transcript_result['file_id']}_report.md")
+    print(f"    Markdown: {os.path.join(REPORTS_DIR, transcript_result['file_id'] + '_report.md')}")
     print(f"    HTML Dashboard: {html_path}")
 
     return report
@@ -180,9 +178,23 @@ def process_links(links: list[str], force_refresh: bool = False):
     print(f"{'='*60}\n")
 
 
+def read_links_file(filepath: str) -> list[str]:
+    """Links from a --file list: one per line, blank lines and '#' comments skipped.
+
+    Read as UTF-8 with an optional BOM. The platform default (cp1252 on
+    Windows) turned a Notepad BOM into "ï»¿" glued to the first link, and an
+    indented "# comment" line used to be kept as a link.
+    """
+    with open(filepath, "r", encoding="utf-8-sig") as f:
+        stripped = (line.strip() for line in f)
+        return [line for line in stripped if line and not line.startswith("#")]
+
+
 def main():
+    """CLI: analyzer.py [--force] (--login | --file links.txt | LINK...)."""
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
     # --force: ignore segment checkpoints + synthesis cache, regenerate everything
-    """Processes command-line arguments, allowing for forced refreshes, one-time login authentication, or reading links from a specified file. It validates prerequisites and then collects the list of links. Finally, it calls process_links using the collected links and the determined refresh status."""
     force_refresh = "--force" in sys.argv[1:]
     if force_refresh:
         sys.argv = [a for a in sys.argv if a != "--force"]
@@ -206,8 +218,7 @@ def main():
         if not os.path.exists(filepath):
             print(f"File not found: {filepath}")
             sys.exit(1)
-        with open(filepath, "r") as f:
-            links = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+        links = read_links_file(filepath)
     else:
         # Links passed directly as arguments
         links = sys.argv[1:]
