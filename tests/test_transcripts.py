@@ -57,3 +57,49 @@ def test_cache_reparses_raw_scraper_payload(transcripts_dir):
     assert "[00:30] Second answer" in text
     # and it is now cached as .txt for the next run
     assert (transcripts_dir / "f3_transcript.txt").read_text(encoding="utf-8") == text
+
+
+def test_srv3_xml_track_is_parsed():
+    xml = ('<?xml version="1.0" encoding="utf-8" ?><timedtext format="3"><body>'
+           '<p t="1500" d="2000">Can you <s>explain</s> backprop?</p>'
+           '<p t="75250" d="900">  </p>'
+           '<p t="75250" d="900">It&#39;s the chain rule.</p>'
+           '</body></timedtext>')
+    assert transcript_fetcher._parse_caption_xml(xml) == (
+        "[00:01] Can you explain backprop?\n[01:15] It's the chain rule.")
+
+
+def test_legacy_xml_track_is_parsed_and_unescaped():
+    xml = ('<transcript><text start="0" dur="1">Hi &amp;#39;there&amp;#39;</text>'
+           '<text start="61.9" dur="1">bye</text></transcript>')
+    assert transcript_fetcher._parse_caption_xml(xml) == "[00:00] Hi 'there'\n[01:01] bye"
+
+
+def test_unusable_xml_returns_none():
+    assert transcript_fetcher._parse_caption_xml("<html><body>Sign in</body></html>") is None
+    assert transcript_fetcher._parse_caption_xml("<broken") is None
+
+
+def test_endpoint_uses_srv3_reply(monkeypatch):
+    class Reply:
+        def __init__(self, body):
+            self.body = body.encode()
+
+        def read(self):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req.full_url)
+        return Reply('<timedtext><body><p t="0">only line</p></body></timedtext>')
+
+    monkeypatch.setattr(transcript_fetcher.urllib.request, "urlopen", fake_urlopen)
+    assert transcript_fetcher._try_timedtext_endpoint("abc") == "[00:00] only line"
+    assert len(seen) == 1 and "fmt=srv3" in seen[0]

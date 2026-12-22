@@ -1,3 +1,4 @@
+import html
 import os
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -174,22 +175,41 @@ def _try_timedtext_endpoint(file_id: str) -> str:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=10) as resp:
                 content = resp.read().decode("utf-8")
-                if "events" in content:
+                if content.lstrip().startswith("{"):
                     parsed = parse_timedtext_json(content)
-                    if parsed:
-                        return parsed
-                elif "<transcript>" in content or "<text" in content:
-                    root = ET.fromstring(content)
-                    lines = []
-                    for elem in root.findall(".//text"):
-                        start = float(elem.attrib.get("start", 0))
-                        mins = int(start // 60)
-                        secs = int(start % 60)
-                        text = elem.text or ""
-                        text = text.replace("&#39;", "'").replace("&quot;", '"').replace("&amp;", "&")
-                        lines.append(f"[{mins:02d}:{secs:02d}] {text.strip()}")
-                    if lines:
-                        return "\n".join(lines)
+                elif content.lstrip().startswith("<"):
+                    parsed = _parse_caption_xml(content)
+                else:
+                    parsed = None
+                if parsed:
+                    return parsed
         except Exception:
             continue
     return None
+
+
+def _parse_caption_xml(content: str):
+    """'[MM:SS] text' lines from a TimedText XML track, or None.
+
+    Handles both XML shapes the endpoint serves: the legacy
+    <transcript><text start="12.5"> (seconds) and srv3
+    <timedtext><body><p t="12500"> (milliseconds). srv3 is what the first
+    URL asks for, and it used to be thrown away because it has no <text>.
+    """
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError:
+        return None
+    lines = []
+    for elem in root.iter():
+        if elem.tag == "text" and "start" in elem.attrib:
+            start = float(elem.attrib["start"])
+        elif elem.tag == "p" and "t" in elem.attrib:
+            start = int(elem.attrib["t"]) / 1000
+        else:
+            continue
+        # The legacy track double-escapes entities ("&amp;#39;").
+        text = " ".join(html.unescape("".join(elem.itertext())).split())
+        if text:
+            lines.append(f"[{int(start // 60):02d}:{int(start % 60):02d}] {text}")
+    return "\n".join(lines) or None
