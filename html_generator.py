@@ -4,7 +4,7 @@ import html
 from config import REPORTS_DIR
 
 
-def generate_html_report(markdown_text: str = None, file_id: str = "report", transcript_text: str = None, **kwargs) -> str:
+def generate_html_report(markdown_text: str = None, file_id: str = "report", transcript_text: str = None) -> str:
     """
     Generate an interactive, Read.ai-grade HTML dashboard with 4 core tabs:
     [📋 Recap] [📝 Transcript] [🔬 Deep Dive] [🎯 Coaching]

@@ -42,9 +42,7 @@ def login_to_google():
         print("  [i] Waiting for you to log in and close the browser window...")
         try:
             ctx.wait_for_event("close", timeout=600000)
-        except KeyboardInterrupt:
-            pass
-        except Exception:
+        except (KeyboardInterrupt, Exception):
             pass
 
     print("\n  Profile saved. Restricted files will now work with the normal command.\n")
@@ -66,7 +64,7 @@ def scrape_gdrive_transcript(file_id: str) -> str:
     from playwright.sync_api import sync_playwright
 
     if not google_profile_ready():
-        print("\n[ℹ️ Browser Scraper] Skipped — no authenticated browser profile found.")
+        print("\n[Browser Scraper] Skipped — no authenticated browser profile found.")
         print("    Run `python analyzer.py --login` once to sign in, then retry this file.")
         return None
 

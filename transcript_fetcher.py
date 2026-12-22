@@ -3,7 +3,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from config import TRANSCRIPTS_DIR, google_profile_ready
 from gdrive_downloader import download_from_gdrive, extract_file_id
-from audio_extractor import extract_audio_from_video
+from audio_extractor import extract_audio
+from browser_scraper import _save_transcript
 from timedtext import parse as parse_timedtext_json
 
 
@@ -31,9 +32,7 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
     print(f"[Transcript] Processing GDrive file: {file_id}")
     print(f"{'='*60}")
 
-    # -------------------------------------------------------------
     # 1. Local Cache Check (.txt or .json)
-    # -------------------------------------------------------------
     cache_txt = os.path.join(TRANSCRIPTS_DIR, f"{file_id}_transcript.txt")
     cache_json = os.path.join(TRANSCRIPTS_DIR, f"{file_id}_transcript.json")
 
@@ -60,9 +59,7 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
                     "file_id": file_id
                 }
 
-    # -------------------------------------------------------------
     # 2. TimedText Direct API Endpoint (public captions, no login)
-    # -------------------------------------------------------------
     print("[Attempt] Trying Google Drive timedtext endpoint...")
     timedtext_result = _try_timedtext_endpoint(file_id)
     if timedtext_result:
@@ -74,9 +71,7 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
             "file_id": file_id
         }
 
-    # -------------------------------------------------------------
     # 3. Browser Scraper (authenticated session, only if --login was run)
-    # -------------------------------------------------------------
     if google_profile_ready():
         try:
             from browser_scraper import scrape_gdrive_transcript
@@ -92,13 +87,11 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
         except Exception as e:
             print(f"[Browser Scraper] Scraper notice: {e}")
 
-    # -------------------------------------------------------------
     # 4. Fallback: Download Video -> Compress Audio -> Groq Whisper
-    # -------------------------------------------------------------
     print("\n[Fallback] Downloading video and transcribing with Groq Whisper...")
     try:
         video_path = download_from_gdrive(file_id)
-        audio_path = extract_audio_from_video(video_path, file_id)
+        audio_path = extract_audio(video_path, file_id)
 
         from groq import Groq
         from config import GROQ_API_KEY, WHISPER_MODEL
@@ -137,9 +130,7 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
     except Exception as e:
         print(f"[Error] Audio extraction fallback failed: {e}")
 
-    # -------------------------------------------------------------
     # All tiers failed — give the user actionable guidance
-    # -------------------------------------------------------------
     hint = (
         "\n[Hint] No public transcript/captions were found for this file.\n"
         "    - If the file is PUBLIC, it may have no auto-generated captions "
@@ -185,11 +176,3 @@ def _try_timedtext_endpoint(file_id: str) -> str:
         except Exception:
             continue
     return None
-
-
-def _save_transcript(file_id: str, text: str):
-    """Save transcript text to local file."""
-    path = os.path.join(TRANSCRIPTS_DIR, f"{file_id}_transcript.txt")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-    print(f"[Saved] Transcript cached: {path} ({len(text)} chars)")

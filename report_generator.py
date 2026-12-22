@@ -7,12 +7,10 @@ from config import GROQ_API_KEYS, REPORTS_DIR, TRANSCRIPTS_DIR
 import tiktoken
 
 
-# ============================================================
 #  PROVIDER SUPPORT
 #  Groq keys (default) are used directly. OpenRouter keys
 #  (sk-or-...) use the OpenAI-compatible API via the `openai`
 #  SDK. Mixed pools work: each key is routed to its provider.
-# ============================================================
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 
@@ -27,12 +25,10 @@ def _make_client(key: str):
     return Groq(api_key=key)
 
 
-# ============================================================
 #  MODEL POOL — reliability-ordered. qwen3.6-27b is currently the
 #  most reliable free-tier Groq model (gpt-oss models have
 #  intermittently returned empty content on all keys, so they are
 #  fallbacks). OpenRouter keys use their own pool below.
-# ============================================================
 MODEL_POOL = [
     "qwen/qwen3.6-27b",        # reliable
     "openai/gpt-oss-120b",     # fallback (recently empty on free tier)
@@ -193,18 +189,6 @@ class ModelRouter:
 
         return client, key, ordered_models
 
-    def blacklist_model(self, model: str):
-        self._blacklisted_models.add(model)
-        remaining = [m for m in self._models if m not in self._blacklisted_models]
-        print(f"    [WARN] [{model.split('/')[-1]}] model exhausted — switching engine. "
-              f"Active engines: {len(remaining)}")
-
-    def blacklist_key(self, key: str):
-        self._blacklisted_keys.add(key)
-        remaining = [k for k in self._keys if k not in self._blacklisted_keys]
-        print(f"    [WARN] [API Key ...{key[-6:]}] quota exhausted — switching to next account key. "
-              f"Active keys: {len(remaining)}")
-
     def call(self, messages: list, max_tokens: int,
              temperature: float = 0.0, allow_tpm_wait: bool = False, is_synthesis: bool = False,
              raw: bool = False) -> str:
@@ -224,7 +208,6 @@ class ModelRouter:
             except RuntimeError as e:
                 raise last_error or e
 
-            success = False
             for model in models:
                 short = model.split('/')[-1]
 
@@ -250,13 +233,12 @@ class ModelRouter:
                         else:
                             content = _clean_synthesis_response(raw_content) if is_synthesis else _clean_chapter_digest(raw_content)
 
-                        if content and len(content.strip()) > 0:
+                        if content:
                             print(f"        [OK] [{short} | Key ...{key[-6:]}] Success ({len(content)} chars)")
                             self._call_count += 1
-                            return content.strip()
-                        else:
-                            print(f"        [SKIP] [{short}] Empty cleaned response, trying next...")
-                            break
+                            return content
+                        print(f"        [SKIP] [{short}] Empty cleaned response, trying next...")
+                        break
 
                     except Exception as e:
                         err_str = str(e).lower()
@@ -311,18 +293,12 @@ class ModelRouter:
                             print(f"        [ERROR] [{short}] Error: {str(e)[:80]}")
                             break
 
-            if not success:
-                tried.add(key)
-                if len(tried) >= len(self._keys):
-                    raise last_error or RuntimeError("All Groq LLM models failed for this request.")
-                continue
-
-        raise last_error or RuntimeError("All Groq LLM models failed for this request.")
+            tried.add(key)
+            if len(tried) >= len(self._keys):
+                raise last_error or RuntimeError("All Groq LLM models failed for this request.")
 
 
-# ============================================================
 #  SEGMENT PROMPT — 15 min chunk → grounded chronological chapters
-# ============================================================
 SEGMENT_SYSTEM_PROMPT = (
     "You are an academic meeting intelligence auditor for university Teaching Assistants and Instructors.\n"
     "You will receive a 15-minute segment of a viva recording transcript. Every dialogue line has a real "
@@ -358,9 +334,7 @@ SEGMENT_SYSTEM_PROMPT = (
 )
 
 
-# ============================================================
 #  SYNTHESIS PROMPT — Multi-candidate meeting evaluation
-# ============================================================
 REPORT_SYNTHESIS_PROMPT = """You are an academic meeting intelligence evaluator for university TAs and course instructors.
 
 Inputs:
@@ -458,9 +432,7 @@ SYNTHESIS_SYSTEM_PROMPT = (
 )
 
 
-# ============================================================
 #  Deterministic transcript preparation helpers
-# ============================================================
 
 def _split_into_segments(transcript_text: str, segment_minutes: int = 15) -> list:
     """Split transcript into chronological 15-minute segments matching actual duration."""
@@ -600,7 +572,7 @@ def _build_grounding_context(cleaned_segments: list, max_tokens: int = 1100) -> 
         # Sort: questions (priority 2) longest-first, then short request turns
         # (priority 1) shortest-first so the bare examiner request survives
         # before longer turns that merely mention a keyword, then others.
-        for t, body in sorted(
+        for t, _body in sorted(
                 cand,
                 key=lambda x: (priority(x[1]), -len(x[1]) if priority(x[1]) == 1 else len(x[1])),
                 reverse=True):
@@ -619,9 +591,7 @@ def _build_grounding_context(cleaned_segments: list, max_tokens: int = 1100) -> 
     return "\n".join(parts)
 
 
-# ============================================================
 #  Chapter parsing / validation
-# ============================================================
 
 _CHAPTER_HEADER_RE = re.compile(
     r'^#{3}\s*(?:\*{1,2}\s*)?(?:chapter\s+\d+\s*[:\-–.]?\s*)?\**\s*'
@@ -911,7 +881,6 @@ def _serialize_chapters(chapters: list) -> str:
     return "\n\n".join(blocks)
 
 
-# ============================================================
 #  Digest checkpoints — resumable Pass 1 (token-saving)
 #
 #  Each segment's validated chapters are persisted as JSON the
@@ -919,7 +888,6 @@ def _serialize_chapters(chapters: list) -> str:
 #  these checkpoints and only re-digests segments that are still
 #  missing, so a crashed/quota-starved run never pays twice.
 #  A missing checkpoint file == "segment not done yet".
-# ============================================================
 
 def _digest_ckpt_path(file_id: str, seg_index: int) -> str:
     return os.path.join(TRANSCRIPTS_DIR, f"{file_id}_digest_seg{seg_index:02d}.json")
@@ -1156,9 +1124,7 @@ def _extract_section_block(text: str, section_name: str) -> str:
     return m.group(0).strip() if m else ""
 
 
-# ============================================================
 #  Report generation
-# ============================================================
 
 def _build_synthesis_call(system_prompt: str, template: str, grounding: str,
                           synthesis_context: str, output_budget: int = SYNTH_MAX_TOKENS):

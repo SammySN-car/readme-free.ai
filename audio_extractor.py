@@ -74,7 +74,3 @@ def extract_audio(video_path: str, output_filename: str = None) -> str:
         print("           The file may need to be split or further compressed.")
 
     return output_path
-
-
-# Alias for backward compatibility
-extract_audio_from_video = extract_audio
