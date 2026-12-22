@@ -208,7 +208,7 @@ class ModelRouter:
             try:
                 client, key, models = self._get_client_and_models(skip=tried)
             except RuntimeError as e:
-                raise last_error or e
+                raise (last_error or e) from None
 
             for model in models:
                 short = model.split('/')[-1]
@@ -448,8 +448,8 @@ SYNTHESIS_SYSTEM_PROMPT = (
 
 def _split_into_segments(transcript_text: str, segment_minutes: int = 15) -> list:
     """Split transcript into chronological 15-minute segments matching actual duration."""
-    lines = [l.strip() for l in transcript_text.split('\n')
-             if l.strip() and not l.startswith('#') and not l.startswith('===')]
+    lines = [ln.strip() for ln in transcript_text.split('\n')
+             if ln.strip() and not ln.startswith('#') and not ln.startswith('===')]
 
     # Find the maximum timestamp in the transcript
     max_min = 0
@@ -801,7 +801,7 @@ def _chapter_truncated(ch: dict) -> bool:
     punctuation. Complete Auditor Notes lines end with '.', so anything else is
     a truncation signal worth re-digesting in isolation.
     """
-    lines = [l.strip() for l in ch.get('body', []) if l.strip()]
+    lines = [ln.strip() for ln in ch.get('body', []) if ln.strip()]
     if not lines:
         return True
     last = lines[-1]
@@ -1007,7 +1007,7 @@ def _ends_abruptly(block_body: str) -> bool:
     '10. **\"what is the output range of rel'), or unbalanced bold/quote markers.
     Skips trailing separator lines ('---') since they are structural, not content.
     """
-    lines = [l.strip() for l in block_body.rstrip().split('\n') if l.strip()]
+    lines = [ln.strip() for ln in block_body.rstrip().split('\n') if ln.strip()]
     if not lines:
         return False
     # Skip trailing separator lines to reach the last real content line.

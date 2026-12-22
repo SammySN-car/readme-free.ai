@@ -1,4 +1,4 @@
-"""Makes the operating system module available. This allows the module to interact with the underlying operating system environment. It provides access to functions related to file paths and directories."""
+"""Google sign-in and authenticated Drive transcript scraping via Playwright."""
 import os
 import time
 import urllib.parse
@@ -135,7 +135,8 @@ def scrape_gdrive_transcript(file_id: str) -> str:
         # If playback is still paused (player sometimes needs a click to
         # activate), toggle the video WITHOUT pausing it if already playing.
         try:
-            was_paused = page.evaluate("() => { const v = document.querySelector('video'); return v ? v.paused : true; }")
+            was_paused = page.evaluate(
+                "() => { const v = document.querySelector('video'); return v ? v.paused : true; }")
             if was_paused:
                 page.mouse.click(700, 450)
                 time.sleep(2)

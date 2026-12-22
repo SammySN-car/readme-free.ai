@@ -18,7 +18,7 @@ from config import DOWNLOADS_DIR, BROWSER_PROFILE_DIR, google_profile_ready
 def extract_file_id(url: str) -> str:
     """Extract file ID from Google Drive URL, YouTube URL, or raw ID."""
     url = url.strip()
-    
+
     # YouTube URL check
     yt_match = re.search(r'(?:v=|\/)([0-9A-Za-z_-]{11}).*', url)
     if 'youtube.com' in url or 'youtu.be' in url:
@@ -120,7 +120,8 @@ def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
         page.goto(export_url, wait_until="domcontentloaded")
         time.sleep(3)
 
-        btn = page.locator('#uc-download-link, input[value*="Download anyway"], a:has-text("Download anyway"), button:has-text("Download anyway")').first
+        btn = page.locator('#uc-download-link, input[value*="Download anyway"], '
+                           'a:has-text("Download anyway"), button:has-text("Download anyway")').first
 
         if btn.is_visible():
             print("    Found 'Download anyway' button on virus scan warning page: downloading...")

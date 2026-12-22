@@ -102,4 +102,5 @@ def test_condense_never_moves_bullets_under_another_chapter(monkeypatch):
 
 def test_condense_returns_short_text_unchanged(monkeypatch):
     monkeypatch.setattr(rg, "_estimate_tokens", lambda text: len(text or "") // 4)
-    assert rg._condense_chapters_for_synthesis("### [00:00] — A\n- x.", max_tokens=100) == "### [00:00] — A\n- x."
+    short = "### [00:00] — A\n- x."
+    assert rg._condense_chapters_for_synthesis(short, max_tokens=100) == short

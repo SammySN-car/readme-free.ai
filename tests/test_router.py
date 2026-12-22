@@ -49,7 +49,8 @@ def test_success_returns_cleaned_chapter(make_router):
 def test_daily_limit_skips_without_waiting(make_router):
     tpd = RuntimeError("Error code: 429 - Rate limit reached for model `m1` on tokens per day (TPD): "
                        "Limit 500000, Used 499990. Please try again in 7m.")
-    router, calls, slept = make_router(["gsk_a"], ["m1", "m2"], {("gsk_a", "m1"): tpd, ("gsk_a", "m2"): CHAPTER})
+    script = {("gsk_a", "m1"): tpd, ("gsk_a", "m2"): CHAPTER}
+    router, calls, slept = make_router(["gsk_a"], ["m1", "m2"], script)
     assert router.call([], max_tokens=10, allow_tpm_wait=True) == CHAPTER
     assert calls == [("gsk_a", "m1"), ("gsk_a", "m2")]
     assert slept == []

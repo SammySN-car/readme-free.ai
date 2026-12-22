@@ -65,7 +65,7 @@ def generate_html_report(markdown_text: str = None, file_id: str = "report", tra
             color: var(--text-primary);
             line-height: 1.65;
             padding: 24px 16px;
-            background-image: 
+            background-image:
                 radial-gradient(circle at 10% 20%, rgba(99, 102, 241, 0.12) 0%, transparent 40%),
                 radial-gradient(circle at 90% 80%, rgba(16, 185, 129, 0.08) 0%, transparent 40%);
             background-attachment: fixed;
@@ -475,10 +475,10 @@ def generate_html_report(markdown_text: str = None, file_id: str = "report", tra
         function switchTab(tabName) {{
             document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-            
+
             const targetPane = document.getElementById('tab-' + tabName);
             if (targetPane) targetPane.classList.add('active');
-            
+
             const btn = document.querySelector('.tab-btn[data-tab="' + tabName + '"]');
             if (btn) btn.classList.add('active');
         }}
@@ -656,7 +656,7 @@ def _strip_section_header(text: str) -> str:
 def _render_recap_section(sections: dict) -> str:
     """Render the Recap tab content."""
     html = []
-    
+
     # Executive Summary
     for k, v in sections.items():
         if "summary" in k or "executive" in k or "overview" in k:
@@ -678,20 +678,20 @@ def _render_recap_section(sections: dict) -> str:
 def _render_chapters_ui(chapter_text: str) -> str:
     """Render chapters as timeline cards cleanly."""
     cards = []
-    
+
     # Clean out top-level header if present
     text = re.sub(r'^##\s+.*?\n', '', chapter_text, flags=re.MULTILINE).strip()
-    
+
     # Match chapters pattern: ### `[MM:SS]` — Title \n Description
     pattern = r'###?\s+[`\[]?([\d:–\s]+)[`\]]?\s*[-—–]?\s*([^\n]+)\n([\s\S]*?)(?=(?:###?\s+[`\[]?[\d:–\s]+[`\]]?)|$)'
     matches = re.findall(pattern, text)
-    
+
     if matches:
         for timestamp, title, desc in matches:
             timestamp = timestamp.strip('`[] ')
             title = title.replace('`', '').replace('**', '').replace('🔹', '').strip(' -—–')
             desc_html = _markdown_to_html_simple(desc.strip())
-            
+
             cards.append(f"""
             <div class="chapter-card">
                 <div class="chapter-header">
@@ -702,7 +702,7 @@ def _render_chapters_ui(chapter_text: str) -> str:
             </div>
             """)
         return '\n'.join(cards)
-    
+
     return _markdown_to_html_simple(chapter_text)
 
 
@@ -736,7 +736,7 @@ def _render_transcript_section(transcript_text: str, file_id: str) -> str:
         return '<div class="card"><p>No transcript text available.</p></div>'
 
     rows = []
-    lines = [l.strip() for l in transcript_text.split('\n') if l.strip() and not l.startswith('#') and not l.startswith('===')]
+    lines = [ln.strip() for ln in transcript_text.split('\n') if ln.strip() and not ln.startswith('#') and not ln.startswith('===')]
 
     for line in lines:
         t_match = re.match(r'\[?(\d{1,3}:\d{2})\]?\s*(.*)', line)
