@@ -75,11 +75,15 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
     # 4. Fallback: Download Video -> Compress Audio -> Groq Whisper
     print("\n[Fallback] Downloading video and transcribing with Groq Whisper...")
     try:
-        video_path = download_from_gdrive(file_id)
-        audio_path = extract_audio(video_path, file_id)
-
         from groq import Groq
         from config import GROQ_API_KEY, WHISPER_MODEL
+
+        # Check before downloading: the video can be gigabytes.
+        if not GROQ_API_KEY:
+            raise RuntimeError("Whisper transcription needs a Groq key (gsk_...); "
+                               "only OpenRouter keys are configured")
+        video_path = download_from_gdrive(file_id)
+        audio_path = extract_audio(video_path, file_id)
 
         client = Groq(api_key=GROQ_API_KEY)
         with open(audio_path, "rb") as audio_file:

@@ -51,8 +51,20 @@ _load_dotenv(os.path.join(BASE_DIR, ".env"))
 raw_keys = os.environ.get("GROQ_API_KEYS", os.environ.get("GROQ_API_KEY", ""))
 GROQ_API_KEYS = [k.strip() for k in raw_keys.split(",") if k.strip()]
 
-# Primary key (used for Whisper transcription fallback)
-GROQ_API_KEY = GROQ_API_KEYS[0] if GROQ_API_KEYS else ""
+
+
+def first_groq_key(keys: list[str]) -> str:
+    """The first Groq key in `keys`, or "" when there is none.
+
+    Whisper transcription only exists on Groq. Taking keys[0] sent an
+    OpenRouter key (sk-or-...) to Groq whenever it was listed first, and
+    the audio fallback failed with an auth error.
+    """
+    return next((k for k in keys if not k.startswith("sk-or-")), "")
+
+
+# Key for the Whisper transcription fallback (Groq only)
+GROQ_API_KEY = first_groq_key(GROQ_API_KEYS)
 
 WHISPER_MODEL = "whisper-large-v3"
 

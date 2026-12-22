@@ -25,3 +25,9 @@ def test_dotenv_strips_quotes_and_export(tmp_path, monkeypatch):
 
 def test_missing_dotenv_is_ignored(tmp_path):
     config._load_dotenv(str(tmp_path / "nope.env"))
+
+
+def test_whisper_key_is_the_first_groq_key():
+    assert config.first_groq_key(["sk-or-a", "gsk_b", "gsk_c"]) == "gsk_b"
+    assert config.first_groq_key(["sk-or-a"]) == ""
+    assert config.first_groq_key([]) == ""
