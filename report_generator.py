@@ -1136,6 +1136,43 @@ def _extract_section_block(text: str, section_name: str) -> str:
     return m.group(0).strip() if m else ""
 
 
+def _better_synthesis(current, candidate):
+    """Pick the more complete of two synthesis outputs.
+
+    The "missing sections" retry used to replace the first pass outright, so
+    a retry that came back with fewer sections (or truncated) threw away a
+    better report and the truncation repairs already paid for. The retry
+    now wins only if it has no fewer required sections; ties go to the
+    retry, which was asked to fix exactly what the first pass got wrong.
+    """
+    if current is None:
+        return candidate
+    if candidate is None:
+        return current
+    if len(_has_required_sections(candidate)) <= len(_has_required_sections(current)):
+        return candidate
+    return current
+
+
+def _load_cached_synthesis(path: str):
+    """The cached synthesis at `path` if it is complete, else None.
+
+    A degraded synthesis (missing sections, a table cut mid-row) is cached
+    too, and was reused forever once every segment came from checkpoints:
+    the only way out was --force, which re-pays for every segment. An
+    incomplete cache is now regenerated while the segments stay cached.
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    if not text.strip() or _has_required_sections(text) or _has_malformed_table(text):
+        print("\n    [Pass 2/2: Synthesis] Cached synthesis is incomplete — regenerating it")
+        return None
+    return text
+
+
 #  Report generation
 
 def _build_synthesis_call(system_prompt: str, template: str, grounding: str,
@@ -1438,13 +1475,10 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
         print(f"           {missing_ranges}")
         print("           Re-run the SAME command: finished segments cost 0 tokens,")
         print("           missing ones are digested, then the full report auto-assembles.")
-    elif fresh_count == 0 and not force_refresh and os.path.exists(synthesis_cache_path):
-        try:
-            with open(synthesis_cache_path, "r", encoding="utf-8") as _f:
-                synthesis_result = _f.read()
+    elif fresh_count == 0 and not force_refresh:
+        synthesis_result = _load_cached_synthesis(synthesis_cache_path)
+        if synthesis_result is not None:
             print("\n    [Pass 2/2: Synthesis] Reusing cached synthesis — 0 tokens spent")
-        except Exception:
-            synthesis_result = None
 
     if not skip_synthesis and synthesis_result is None:
         # Step 2: synthesize with token-aware budget sizing
@@ -1528,7 +1562,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
             fix_prompt, fix_mt = _build_synthesis_call(
                 SYNTHESIS_SYSTEM_PROMPT, fix_template, grounding, synthesis_context)
             try:
-                synthesis_result = router.call(
+                retried = router.call(
                     messages=[
                         {"role": "system", "content": SYNTHESIS_SYSTEM_PROMPT},
                         {"role": "user", "content": fix_prompt}
@@ -1538,6 +1572,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
                     allow_tpm_wait=True,
                     is_synthesis=True
                 )
+                synthesis_result = _better_synthesis(synthesis_result, retried)
             except Exception as exc:
                 print(f"        [WARN] Synthesis retry failed ({exc}) — keeping first-pass output")
             if synthesis_result is None:
