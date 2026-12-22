@@ -7,6 +7,7 @@ Supports:
      (requires ``python analyzer.py --login`` to have been run once).
 """
 
+import hashlib
 import os
 import re
 import time
@@ -38,7 +39,9 @@ def extract_file_id(url: str) -> str:
     if re.match(r'^[a-zA-Z0-9_-]+$', url):
         return url
 
-    return "video_" + str(abs(hash(url)) % 1000000)
+    # hash() is salted per process, so it named the same link differently on
+    # every run and no transcript, checkpoint or report was ever reused.
+    return "video_" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:12]
 
 
 def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
