@@ -182,7 +182,9 @@ class ModelRouter:
         ]
         if not active_models:
             self._blacklisted_keys.add(key)
-            return self._get_client_and_models()
+            # Keep honouring `skip`: without it the fallback could hand back a
+            # key this request had already failed on.
+            return self._get_client_and_models(skip)
 
         start = self._call_count % len(active_models)
         ordered_models = active_models[start:] + active_models[:start]
@@ -257,11 +259,21 @@ class ModelRouter:
                         is_rate = "429" in err_str or "rate_limit" in err_str or "413" in err_str \
                             or "rate limit" in err_str or "quota" in err_str
                         is_network = "connection" in err_str or "timeout" in err_str or "unavailable" in err_str
+                        # A per-day limit also says "rate limit", so it used to take the
+                        # 25s wait-and-retry first even though no wait can lift it.
+                        is_per_day = ("tokens per day" in err_str or "requests per day" in err_str
+                                      or "(tpd)" in err_str or "(rpd)" in err_str)
 
                         last_error = e
 
                         if is_too_large:
                             print(f"        [WARN] [{short}] Request too large for this model — skipping (no wait).")
+                            break
+
+                        elif is_per_day and "per minute" not in err_str:
+                            self._exhausted_key_models.add((key, model))
+                            print(f"        [WARN] [API Key ...{key[-6:]} | {short}] daily limit reached — "
+                                  f"skipping this key for that model.")
                             break
 
                         elif is_tpm and allow_tpm_wait and attempt == 0:
