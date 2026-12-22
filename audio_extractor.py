@@ -35,7 +35,7 @@ def extract_audio(video_path: str, output_filename: str = None) -> str:
 
     output_path = os.path.join(AUDIO_DIR, output_filename)
 
-    print(f"[Audio] Extracting audio from video...")
+    print("[Audio] Extracting audio from video...")
     print(f"    Input:  {video_path}")
     print(f"    Output: {output_path}")
 
@@ -71,7 +71,7 @@ def extract_audio(video_path: str, output_filename: str = None) -> str:
 
     if size_mb > 25:
         print(f"[WARN] WARNING: File is {size_mb:.1f}MB, exceeds Groq's 25MB limit!")
-        print(f"           The file may need to be split or further compressed.")
+        print("           The file may need to be split or further compressed.")
 
     return output_path
 

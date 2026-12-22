@@ -1184,7 +1184,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
     if not GROQ_API_KEYS:
         raise ValueError("No GROQ_API_KEYS configured in config.py!")
 
-    print(f"\n[Report Generator] Generating TA/Mentor-Grade Viva Intelligence Report...")
+    print("\n[Report Generator] Generating TA/Mentor-Grade Viva Intelligence Report...")
     print(f"    Total Transcript: {len(transcript_text)} characters")
 
     router = ModelRouter(api_keys=GROQ_API_KEYS, models=MODEL_POOL)
@@ -1470,7 +1470,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
 
     if not skip_synthesis and synthesis_result is None:
         # Step 2: synthesize with token-aware budget sizing
-        print(f"\n    [Pass 2/2: Synthesis] Generating Multi-Candidate Executive Summary, Scorecard & Action Items...")
+        print("\n    [Pass 2/2: Synthesis] Generating Multi-Candidate Executive Summary, Scorecard & Action Items...")
         time.sleep(CALL_COOLDOWN_SECS)
 
         # The synthesis request is bounded by the free-tier TPM_CAP (a hard 413
@@ -1598,7 +1598,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
                     print(f"        [WARN] Missing-section generation failed ({exc}) — skipping")
                     sections = ""
                 if synthesis_result is None:
-                    print(f"    [WARN] Synthesis unavailable — report will be chapters-only")
+                    print("    [WARN] Synthesis unavailable — report will be chapters-only")
                 elif not sections.strip():
                     print(f"        [WARN] Missing sections still absent: {', '.join(missing)}")
                     missing = _has_required_sections(synthesis_result)

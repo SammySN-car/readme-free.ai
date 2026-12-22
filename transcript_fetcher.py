@@ -44,7 +44,7 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
 
             # If it's a raw JSON file, parse it automatically into clean formatted text
             if content.startswith("{") and "events" in content:
-                print(f"[Cache] Found raw Google TimedText JSON in cache: parsing dialogue...")
+                print("[Cache] Found raw Google TimedText JSON in cache: parsing dialogue...")
                 parsed = parse_timedtext_json(content)
                 if parsed:
                     content = parsed
@@ -63,7 +63,7 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
     # -------------------------------------------------------------
     # 2. TimedText Direct API Endpoint (public captions, no login)
     # -------------------------------------------------------------
-    print(f"[Attempt] Trying Google Drive timedtext endpoint...")
+    print("[Attempt] Trying Google Drive timedtext endpoint...")
     timedtext_result = _try_timedtext_endpoint(file_id)
     if timedtext_result:
         _save_transcript(file_id, timedtext_result)
@@ -82,7 +82,7 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
             from browser_scraper import scrape_gdrive_transcript
             scraped_text = scrape_gdrive_transcript(file_id)
             if scraped_text and len(scraped_text) > 100:
-                print(f"[Browser Scraper] Successfully extracted full transcript!")
+                print("[Browser Scraper] Successfully extracted full transcript!")
                 return {
                     "text": scraped_text,
                     "segments": [],
@@ -95,7 +95,7 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
     # -------------------------------------------------------------
     # 4. Fallback: Download Video -> Compress Audio -> Groq Whisper
     # -------------------------------------------------------------
-    print(f"\n[Fallback] Downloading video and transcribing with Groq Whisper...")
+    print("\n[Fallback] Downloading video and transcribing with Groq Whisper...")
     try:
         video_path = download_from_gdrive(file_id)
         audio_path = extract_audio_from_video(video_path, file_id)

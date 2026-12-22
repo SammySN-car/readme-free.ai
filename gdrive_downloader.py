@@ -60,7 +60,7 @@ def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
 
     # YouTube download via yt-dlp
     if "youtube.com" in gdrive_url or "youtu.be" in gdrive_url:
-        print(f"[YouTube] Downloading audio/video stream with yt-dlp...")
+        print("[YouTube] Downloading audio/video stream with yt-dlp...")
         import yt_dlp
         ydl_opts = {
             'format': 'bestaudio/best',
@@ -76,7 +76,7 @@ def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
                 return base + ext
         return output_path
 
-    print(f"[Download] Downloading from GDrive...")
+    print("[Download] Downloading from GDrive...")
     print(f"    File ID: {file_id}")
     print(f"    Target:  {output_path}")
 
@@ -98,7 +98,7 @@ def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
             "authenticate your Google account, then retry this link."
         )
 
-    print(f"[Auth Download] Downloading domain-restricted file via authenticated session...")
+    print("[Auth Download] Downloading domain-restricted file via authenticated session...")
 
     from playwright.sync_api import sync_playwright
 

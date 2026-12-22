@@ -72,9 +72,9 @@ def scrape_gdrive_transcript(file_id: str) -> str:
 
     url = f"https://drive.google.com/file/d/{file_id}/view"
 
-    print(f"\n[Browser Scraper] Native transcript extractor (authenticated session)")
+    print("\n[Browser Scraper] Native transcript extractor (authenticated session)")
     print(f"    Target File ID: {file_id}")
-    print(f"    Connecting to Google Drive...")
+    print("    Connecting to Google Drive...")
 
     base_urls = []
 

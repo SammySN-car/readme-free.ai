@@ -93,7 +93,7 @@ def parse(raw_json_str: str):
             _emit(start_ms, [t for _, t in cur])
 
         header = [
-            f"# Google Meet Official Transcript",
+            "# Google Meet Official Transcript",
             f"# Total Dialogue Turns: {len(dialogue_turns)}",
             "=" * 60,
             "",

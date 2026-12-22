@@ -103,7 +103,7 @@ def process_single_link(gdrive_url: str, index: int = 1, total: int = 1,
     transcript_result = fetch_transcript_from_gdrive(gdrive_url)
 
     if not transcript_result["text"] or len(transcript_result["text"].strip()) < 50:
-        print(f"[ERROR] Transcript is too short or empty. Skipping.")
+        print("[ERROR] Transcript is too short or empty. Skipping.")
         return None
 
     print(f"    Transcript method: {transcript_result['method']}")
@@ -145,7 +145,7 @@ def process_links(links: list[str], force_refresh: bool = False):
     """Process multiple Google Drive links sequentially."""
 
     print(f"\n{'='*60}")
-    print(f"  Viva AI Analyzer")
+    print("  Viva AI Analyzer")
     print(f"  Processing {len(links)} recording(s)")
     print(f"{'='*60}")
 
@@ -168,7 +168,7 @@ def process_links(links: list[str], force_refresh: bool = False):
 
     # Print summary
     print(f"\n{'='*60}")
-    print(f"  Processing Summary")
+    print("  Processing Summary")
     print(f"{'='*60}")
     success = sum(1 for r in results if r["status"] == "success")
     failed = sum(1 for r in results if r["status"] == "failed")
