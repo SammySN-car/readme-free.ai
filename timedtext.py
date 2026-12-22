@@ -30,7 +30,9 @@ def parse(raw_json_str: str):
     """Parse a TimedText JSON string into '[MM:SS] dialogue' turns.
 
     Returns the formatted transcript (with a short provenance header),
-    or None when the payload is not parsable."""
+    or None when the payload is not parsable or holds no caption text. The
+    header alone is longer than every "too short" check downstream, so an
+    empty track must not come back as a transcript."""
     try:
         data = json.loads(raw_json_str)
         events = data.get("events", [])
@@ -91,6 +93,8 @@ def parse(raw_json_str: str):
 
         if cur:
             _emit(start_ms, [t for _, t in cur])
+        if not dialogue_turns:
+            return None
 
         header = [
             "# Google Meet Official Transcript",

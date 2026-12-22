@@ -32,32 +32,16 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
     print(f"[Transcript] Processing GDrive file: {file_id}")
     print(f"{'='*60}")
 
-    # 1. Local Cache Check (.txt or .json)
-    cache_txt = os.path.join(TRANSCRIPTS_DIR, f"{file_id}_transcript.txt")
-    cache_json = os.path.join(TRANSCRIPTS_DIR, f"{file_id}_transcript.json")
-
-    for path in [cache_txt, cache_json]:
-        if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
-                content = f.read().strip()
-
-            # If it's a raw JSON file, parse it automatically into clean formatted text
-            if content.startswith("{") and "events" in content:
-                print("[Cache] Found raw Google TimedText JSON in cache: parsing dialogue...")
-                parsed = parse_timedtext_json(content)
-                if parsed:
-                    content = parsed
-                    with open(cache_txt, "w", encoding="utf-8") as f:
-                        f.write(content)
-
-            if len(content) > 50:
-                print(f"[Cache] Loaded validated transcript: {path}")
-                return {
-                    "text": content,
-                    "segments": [],
-                    "method": "local_cache",
-                    "file_id": file_id
-                }
+    # 1. Local cache: the parsed .txt, else a raw TimedText JSON payload
+    #    (the browser scraper keeps one as _raw_json.json) re-parsed here.
+    cached = _load_cached_transcript(file_id)
+    if cached:
+        return {
+            "text": cached,
+            "segments": [],
+            "method": "local_cache",
+            "file_id": file_id
+        }
 
     # 2. TimedText Direct API Endpoint (public captions, no login)
     print("[Attempt] Trying Google Drive timedtext endpoint...")
@@ -141,6 +125,39 @@ def fetch_transcript_from_gdrive(file_id_or_url: str) -> dict:
     )
     print(hint)
     return {"text": "", "segments": [], "method": "failed", "file_id": file_id}
+
+
+def _load_cached_transcript(file_id: str):
+    """Return a cached transcript for file_id, or None.
+
+    A JSON cache that does not parse into dialogue is skipped rather than
+    returned: handing raw JSON to the LLM as "the transcript" produced a
+    report about caption metadata instead of the viva.
+    """
+    candidates = [
+        os.path.join(TRANSCRIPTS_DIR, f"{file_id}_transcript.txt"),
+        os.path.join(TRANSCRIPTS_DIR, f"{file_id}_transcript.json"),
+        os.path.join(TRANSCRIPTS_DIR, f"{file_id}_raw_json.json"),
+    ]
+    for path in candidates:
+        if not os.path.exists(path):
+            continue
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+
+        if content.startswith("{"):
+            print("[Cache] Found raw Google TimedText JSON in cache: parsing dialogue...")
+            parsed = parse_timedtext_json(content)
+            if not parsed:
+                print(f"[Cache] Ignoring {path}: no caption dialogue in it")
+                continue
+            content = parsed
+            _save_transcript(file_id, content)
+
+        if len(content) > 50:
+            print(f"[Cache] Loaded validated transcript: {path}")
+            return content
+    return None
 
 
 def _try_timedtext_endpoint(file_id: str) -> str:
