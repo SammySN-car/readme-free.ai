@@ -943,21 +943,36 @@ def _load_digest(path: str):
 
 def _condense_chapters_for_synthesis(chapters_text: str, max_tokens: int = 900) -> str:
     """Extract dense core points from chapters for the synthesis prompt,
-    capped by an estimated TOKEN budget so the request stays under the TPM cap."""
+    capped by an estimated TOKEN budget so the request stays under the TPM cap.
+
+    A chapter whose header does not fit is dropped together with its body.
+    Previously its bullets could still squeeze into the budget and ended up
+    under the previous chapter's header and time range, so the synthesis
+    model cited the wrong timestamps for them.
+    """
     if _budget_tokens(chapters_text) <= max_tokens:
         return chapters_text
 
+    key_prefixes = ('- **Discussion', '- **Key Topics', '- Q:', '*Q:*', 'Q:',
+                    '- **Auditor Notes', '1.', '2.', '3.', '4.')
     lines = []
+    used = 0
+    chapter_kept = None          # None until the first chapter header
     for line in chapters_text.split('\n'):
-        l = line.strip()
-        if (l.startswith('### ') or l.startswith('- **Discussion') or
-                l.startswith('- **Key Topics') or l.startswith('- Q:') or
-                l.startswith('*Q:*') or l.startswith('Q:') or l.startswith('- **Auditor Notes') or
-                l.startswith('1.') or l.startswith('2.') or l.startswith('3.') or l.startswith('4.')):
-            if _budget_tokens('\n'.join(lines + [line])) <= max_tokens:
-                lines.append(line)
-        elif len(lines) > 0 and _budget_tokens('\n'.join(lines + [line])) <= max_tokens:
+        stripped = line.strip()
+        # +1 per line covers the joining newline and per-line rounding, so
+        # the running total never under-counts the joined text.
+        cost = _budget_tokens(line) + 1
+        fits = used + cost <= max_tokens
+        if stripped.startswith('### '):
+            chapter_kept = fits
+        elif chapter_kept is False:
+            continue
+        elif chapter_kept is None and not lines and not stripped.startswith(key_prefixes):
+            continue
+        if fits:
             lines.append(line)
+            used += cost
 
     condensed = '\n'.join(lines)
     if _budget_tokens(condensed) > 150:

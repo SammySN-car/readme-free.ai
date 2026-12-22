@@ -82,3 +82,24 @@ def test_missing_section_retry_cannot_make_the_report_worse(offline):
     for name in rg.REQUIRED_SECTIONS[:-1]:
         assert f"## {name}" in report
     assert router.calls.count("synthesis") >= 2
+
+
+def test_condense_never_moves_bullets_under_another_chapter(monkeypatch):
+    monkeypatch.setattr(rg, "_estimate_tokens", lambda text: len(text or "") // 4)
+    text = "\n".join([
+        "### [00:00 – 05:00] — Intro",
+        "- **Discussion:** " + "intro words " * 60,
+        "### [05:00 – 10:00] — " + "Very long chapter title " * 40,
+        "- **Discussion:** B-ONLY bullet.",
+        "### [10:00 – 12:00] — Wrap-up",
+        "- **Discussion:** closing remarks.",
+    ])
+    out = rg._condense_chapters_for_synthesis(text, max_tokens=300)
+    assert "B-ONLY" not in out
+    assert "Wrap-up" in out and "closing remarks" in out
+    assert rg._budget_tokens(out) <= 300
+
+
+def test_condense_returns_short_text_unchanged(monkeypatch):
+    monkeypatch.setattr(rg, "_estimate_tokens", lambda text: len(text or "") // 4)
+    assert rg._condense_chapters_for_synthesis("### [00:00] — A\n- x.", max_tokens=100) == "### [00:00] — A\n- x."
