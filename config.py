@@ -17,9 +17,7 @@ if present. Never commit `.env` or real keys — see `.gitignore`.
 
 import os
 
-# ------------------------------------------------------------
-#  API KEYS — put your Groq and/or OpenRouter keys here
-# ------------------------------------------------------------
+# API keys (Groq and/or OpenRouter), loaded from the environment or .env
 if os.path.exists(".env"):
     with open(".env", encoding="utf-8") as _f:
         for _line in _f:
@@ -34,14 +32,9 @@ GROQ_API_KEYS = [k.strip() for k in raw_keys.split(",") if k.strip()]
 # Primary key (used for Whisper transcription fallback)
 GROQ_API_KEY = GROQ_API_KEYS[0] if GROQ_API_KEYS else ""
 
-# ------------------------------------------------------------
-#  Models
-# ------------------------------------------------------------
 WHISPER_MODEL = "whisper-large-v3"
 
-# ------------------------------------------------------------
-#  Directories (runtime data is gitignored)
-# ------------------------------------------------------------
+# Directories (runtime data is gitignored)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DOWNLOADS_DIR = os.path.join(BASE_DIR, "downloads")
 AUDIO_DIR = os.path.join(BASE_DIR, "audio")
