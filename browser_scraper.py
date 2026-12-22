@@ -1,4 +1,4 @@
-"""Makes the operating system module available. This allows the module to interact with the underlying operating system environment. It provides access to functions related to file paths and directories."""
+"""Google sign-in and authenticated Drive transcript scraping via Playwright."""
 import os
 import time
 import urllib.parse
@@ -43,9 +43,7 @@ def login_to_google():
         print("  [i] Waiting for you to log in and close the browser window...")
         try:
             ctx.wait_for_event("close", timeout=600000)
-        except KeyboardInterrupt:
-            pass
-        except Exception:
+        except (KeyboardInterrupt, Exception):
             pass
 
     print("\n  Profile saved. Restricted files will now work with the normal command.\n")
@@ -67,15 +65,15 @@ def scrape_gdrive_transcript(file_id: str) -> str:
     from playwright.sync_api import sync_playwright
 
     if not google_profile_ready():
-        print("\n[ℹ️ Browser Scraper] Skipped — no authenticated browser profile found.")
+        print("\n[Browser Scraper] Skipped — no authenticated browser profile found.")
         print("    Run `python analyzer.py --login` once to sign in, then retry this file.")
         return None
 
     url = f"https://drive.google.com/file/d/{file_id}/view"
 
-    print(f"\n[Browser Scraper] Native transcript extractor (authenticated session)")
+    print("\n[Browser Scraper] Native transcript extractor (authenticated session)")
     print(f"    Target File ID: {file_id}")
-    print(f"    Connecting to Google Drive...")
+    print("    Connecting to Google Drive...")
 
     base_urls = []
 
@@ -137,7 +135,8 @@ def scrape_gdrive_transcript(file_id: str) -> str:
         # If playback is still paused (player sometimes needs a click to
         # activate), toggle the video WITHOUT pausing it if already playing.
         try:
-            was_paused = page.evaluate("() => { const v = document.querySelector('video'); return v ? v.paused : true; }")
+            was_paused = page.evaluate(
+                "() => { const v = document.querySelector('video'); return v ? v.paused : true; }")
             if was_paused:
                 page.mouse.click(700, 450)
                 time.sleep(2)

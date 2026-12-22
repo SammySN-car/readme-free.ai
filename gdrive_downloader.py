@@ -7,6 +7,7 @@ Supports:
      (requires ``python analyzer.py --login`` to have been run once).
 """
 
+import hashlib
 import os
 import re
 import time
@@ -17,7 +18,7 @@ from config import DOWNLOADS_DIR, BROWSER_PROFILE_DIR, google_profile_ready
 def extract_file_id(url: str) -> str:
     """Extract file ID from Google Drive URL, YouTube URL, or raw ID."""
     url = url.strip()
-    
+
     # YouTube URL check
     yt_match = re.search(r'(?:v=|\/)([0-9A-Za-z_-]{11}).*', url)
     if 'youtube.com' in url or 'youtu.be' in url:
@@ -38,7 +39,9 @@ def extract_file_id(url: str) -> str:
     if re.match(r'^[a-zA-Z0-9_-]+$', url):
         return url
 
-    return "video_" + str(abs(hash(url)) % 1000000)
+    # hash() is salted per process, so it named the same link differently on
+    # every run and no transcript, checkpoint or report was ever reused.
+    return "video_" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:12]
 
 
 def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
@@ -60,7 +63,7 @@ def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
 
     # YouTube download via yt-dlp
     if "youtube.com" in gdrive_url or "youtu.be" in gdrive_url:
-        print(f"[YouTube] Downloading audio/video stream with yt-dlp...")
+        print("[YouTube] Downloading audio/video stream with yt-dlp...")
         import yt_dlp
         ydl_opts = {
             'format': 'bestaudio/best',
@@ -76,7 +79,7 @@ def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
                 return base + ext
         return output_path
 
-    print(f"[Download] Downloading from GDrive...")
+    print("[Download] Downloading from GDrive...")
     print(f"    File ID: {file_id}")
     print(f"    Target:  {output_path}")
 
@@ -98,7 +101,7 @@ def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
             "authenticate your Google account, then retry this link."
         )
 
-    print(f"[Auth Download] Downloading domain-restricted file via authenticated session...")
+    print("[Auth Download] Downloading domain-restricted file via authenticated session...")
 
     from playwright.sync_api import sync_playwright
 
@@ -117,7 +120,8 @@ def download_from_gdrive(gdrive_url: str, output_filename: str = None) -> str:
         page.goto(export_url, wait_until="domcontentloaded")
         time.sleep(3)
 
-        btn = page.locator('#uc-download-link, input[value*="Download anyway"], a:has-text("Download anyway"), button:has-text("Download anyway")').first
+        btn = page.locator('#uc-download-link, input[value*="Download anyway"], '
+                           'a:has-text("Download anyway"), button:has-text("Download anyway")').first
 
         if btn.is_visible():
             print("    Found 'Download anyway' button on virus scan warning page: downloading...")

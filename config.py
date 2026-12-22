@@ -17,32 +17,58 @@ if present. Never commit `.env` or real keys — see `.gitignore`.
 
 import os
 
-# ------------------------------------------------------------
-#  API KEYS — put your Groq and/or OpenRouter keys here
-# ------------------------------------------------------------
-if os.path.exists(".env"):
-    with open(".env", encoding="utf-8") as _f:
-        for _line in _f:
-            _line = _line.strip()
-            if _line and not _line.startswith("#") and "=" in _line:
-                _k, _v = _line.split("=", 1)
-                os.environ.setdefault(_k.strip(), _v.strip())
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_dotenv(path: str) -> None:
+    """Load KEY=VALUE lines from `path` into os.environ without overriding it.
+
+    Accepts the usual .env spellings: `export KEY=...` and values wrapped in
+    single or double quotes. Quotes used to be kept, so GROQ_API_KEYS="gsk_a"
+    became the key '"gsk_a' and every call failed authentication.
+    """
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            if key.startswith("export "):
+                key = key[len("export "):].strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            os.environ.setdefault(key, value)
+
+
+# API keys (Groq and/or OpenRouter), from the environment or the .env next to
+# this file (not the current directory, so running from elsewhere still works).
+_load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 raw_keys = os.environ.get("GROQ_API_KEYS", os.environ.get("GROQ_API_KEY", ""))
 GROQ_API_KEYS = [k.strip() for k in raw_keys.split(",") if k.strip()]
 
-# Primary key (used for Whisper transcription fallback)
-GROQ_API_KEY = GROQ_API_KEYS[0] if GROQ_API_KEYS else ""
 
-# ------------------------------------------------------------
-#  Models
-# ------------------------------------------------------------
+
+def first_groq_key(keys: list[str]) -> str:
+    """The first Groq key in `keys`, or "" when there is none.
+
+    Whisper transcription only exists on Groq. Taking keys[0] sent an
+    OpenRouter key (sk-or-...) to Groq whenever it was listed first, and
+    the audio fallback failed with an auth error.
+    """
+    return next((k for k in keys if not k.startswith("sk-or-")), "")
+
+
+# Key for the Whisper transcription fallback (Groq only)
+GROQ_API_KEY = first_groq_key(GROQ_API_KEYS)
+
 WHISPER_MODEL = "whisper-large-v3"
 
-# ------------------------------------------------------------
-#  Directories (runtime data is gitignored)
-# ------------------------------------------------------------
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Directories (runtime data is gitignored)
 DOWNLOADS_DIR = os.path.join(BASE_DIR, "downloads")
 AUDIO_DIR = os.path.join(BASE_DIR, "audio")
 TRANSCRIPTS_DIR = os.path.join(BASE_DIR, "transcripts")

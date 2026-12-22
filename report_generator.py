@@ -7,12 +7,10 @@ from config import GROQ_API_KEYS, REPORTS_DIR, TRANSCRIPTS_DIR
 import tiktoken
 
 
-# ============================================================
 #  PROVIDER SUPPORT
 #  Groq keys (default) are used directly. OpenRouter keys
 #  (sk-or-...) use the OpenAI-compatible API via the `openai`
 #  SDK. Mixed pools work: each key is routed to its provider.
-# ============================================================
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 
@@ -27,12 +25,10 @@ def _make_client(key: str):
     return Groq(api_key=key)
 
 
-# ============================================================
 #  MODEL POOL — reliability-ordered. qwen3.6-27b is currently the
 #  most reliable free-tier Groq model (gpt-oss models have
 #  intermittently returned empty content on all keys, so they are
 #  fallbacks). OpenRouter keys use their own pool below.
-# ============================================================
 MODEL_POOL = [
     "qwen/qwen3.6-27b",        # reliable
     "openai/gpt-oss-120b",     # fallback (recently empty on free tier)
@@ -186,24 +182,14 @@ class ModelRouter:
         ]
         if not active_models:
             self._blacklisted_keys.add(key)
-            return self._get_client_and_models()
+            # Keep honouring `skip`: without it the fallback could hand back a
+            # key this request had already failed on.
+            return self._get_client_and_models(skip)
 
         start = self._call_count % len(active_models)
         ordered_models = active_models[start:] + active_models[:start]
 
         return client, key, ordered_models
-
-    def blacklist_model(self, model: str):
-        self._blacklisted_models.add(model)
-        remaining = [m for m in self._models if m not in self._blacklisted_models]
-        print(f"    [WARN] [{model.split('/')[-1]}] model exhausted — switching engine. "
-              f"Active engines: {len(remaining)}")
-
-    def blacklist_key(self, key: str):
-        self._blacklisted_keys.add(key)
-        remaining = [k for k in self._keys if k not in self._blacklisted_keys]
-        print(f"    [WARN] [API Key ...{key[-6:]}] quota exhausted — switching to next account key. "
-              f"Active keys: {len(remaining)}")
 
     def call(self, messages: list, max_tokens: int,
              temperature: float = 0.0, allow_tpm_wait: bool = False, is_synthesis: bool = False,
@@ -222,9 +208,8 @@ class ModelRouter:
             try:
                 client, key, models = self._get_client_and_models(skip=tried)
             except RuntimeError as e:
-                raise last_error or e
+                raise (last_error or e) from None
 
-            success = False
             for model in models:
                 short = model.split('/')[-1]
 
@@ -250,13 +235,12 @@ class ModelRouter:
                         else:
                             content = _clean_synthesis_response(raw_content) if is_synthesis else _clean_chapter_digest(raw_content)
 
-                        if content and len(content.strip()) > 0:
+                        if content:
                             print(f"        [OK] [{short} | Key ...{key[-6:]}] Success ({len(content)} chars)")
                             self._call_count += 1
-                            return content.strip()
-                        else:
-                            print(f"        [SKIP] [{short}] Empty cleaned response, trying next...")
-                            break
+                            return content
+                        print(f"        [SKIP] [{short}] Empty cleaned response, trying next...")
+                        break
 
                     except Exception as e:
                         err_str = str(e).lower()
@@ -275,11 +259,21 @@ class ModelRouter:
                         is_rate = "429" in err_str or "rate_limit" in err_str or "413" in err_str \
                             or "rate limit" in err_str or "quota" in err_str
                         is_network = "connection" in err_str or "timeout" in err_str or "unavailable" in err_str
+                        # A per-day limit also says "rate limit", so it used to take the
+                        # 25s wait-and-retry first even though no wait can lift it.
+                        is_per_day = ("tokens per day" in err_str or "requests per day" in err_str
+                                      or "(tpd)" in err_str or "(rpd)" in err_str)
 
                         last_error = e
 
                         if is_too_large:
                             print(f"        [WARN] [{short}] Request too large for this model — skipping (no wait).")
+                            break
+
+                        elif is_per_day and "per minute" not in err_str:
+                            self._exhausted_key_models.add((key, model))
+                            print(f"        [WARN] [API Key ...{key[-6:]} | {short}] daily limit reached — "
+                                  f"skipping this key for that model.")
                             break
 
                         elif is_tpm and allow_tpm_wait and attempt == 0:
@@ -311,18 +305,12 @@ class ModelRouter:
                             print(f"        [ERROR] [{short}] Error: {str(e)[:80]}")
                             break
 
-            if not success:
-                tried.add(key)
-                if len(tried) >= len(self._keys):
-                    raise last_error or RuntimeError("All Groq LLM models failed for this request.")
-                continue
-
-        raise last_error or RuntimeError("All Groq LLM models failed for this request.")
+            tried.add(key)
+            if len(tried) >= len(self._keys):
+                raise last_error or RuntimeError("All Groq LLM models failed for this request.")
 
 
-# ============================================================
 #  SEGMENT PROMPT — 15 min chunk → grounded chronological chapters
-# ============================================================
 SEGMENT_SYSTEM_PROMPT = (
     "You are an academic meeting intelligence auditor for university Teaching Assistants and Instructors.\n"
     "You will receive a 15-minute segment of a viva recording transcript. Every dialogue line has a real "
@@ -358,9 +346,7 @@ SEGMENT_SYSTEM_PROMPT = (
 )
 
 
-# ============================================================
 #  SYNTHESIS PROMPT — Multi-candidate meeting evaluation
-# ============================================================
 REPORT_SYNTHESIS_PROMPT = """You are an academic meeting intelligence evaluator for university TAs and course instructors.
 
 Inputs:
@@ -458,14 +444,12 @@ SYNTHESIS_SYSTEM_PROMPT = (
 )
 
 
-# ============================================================
 #  Deterministic transcript preparation helpers
-# ============================================================
 
 def _split_into_segments(transcript_text: str, segment_minutes: int = 15) -> list:
     """Split transcript into chronological 15-minute segments matching actual duration."""
-    lines = [l.strip() for l in transcript_text.split('\n')
-             if l.strip() and not l.startswith('#') and not l.startswith('===')]
+    lines = [ln.strip() for ln in transcript_text.split('\n')
+             if ln.strip() and not ln.startswith('#') and not ln.startswith('===')]
 
     # Find the maximum timestamp in the transcript
     max_min = 0
@@ -600,7 +584,7 @@ def _build_grounding_context(cleaned_segments: list, max_tokens: int = 1100) -> 
         # Sort: questions (priority 2) longest-first, then short request turns
         # (priority 1) shortest-first so the bare examiner request survives
         # before longer turns that merely mention a keyword, then others.
-        for t, body in sorted(
+        for t, _body in sorted(
                 cand,
                 key=lambda x: (priority(x[1]), -len(x[1]) if priority(x[1]) == 1 else len(x[1])),
                 reverse=True):
@@ -619,9 +603,7 @@ def _build_grounding_context(cleaned_segments: list, max_tokens: int = 1100) -> 
     return "\n".join(parts)
 
 
-# ============================================================
 #  Chapter parsing / validation
-# ============================================================
 
 _CHAPTER_HEADER_RE = re.compile(
     r'^#{3}\s*(?:\*{1,2}\s*)?(?:chapter\s+\d+\s*[:\-–.]?\s*)?\**\s*'
@@ -819,7 +801,7 @@ def _chapter_truncated(ch: dict) -> bool:
     punctuation. Complete Auditor Notes lines end with '.', so anything else is
     a truncation signal worth re-digesting in isolation.
     """
-    lines = [l.strip() for l in ch.get('body', []) if l.strip()]
+    lines = [ln.strip() for ln in ch.get('body', []) if ln.strip()]
     if not lines:
         return True
     last = lines[-1]
@@ -911,7 +893,6 @@ def _serialize_chapters(chapters: list) -> str:
     return "\n\n".join(blocks)
 
 
-# ============================================================
 #  Digest checkpoints — resumable Pass 1 (token-saving)
 #
 #  Each segment's validated chapters are persisted as JSON the
@@ -919,7 +900,6 @@ def _serialize_chapters(chapters: list) -> str:
 #  these checkpoints and only re-digests segments that are still
 #  missing, so a crashed/quota-starved run never pays twice.
 #  A missing checkpoint file == "segment not done yet".
-# ============================================================
 
 def _digest_ckpt_path(file_id: str, seg_index: int) -> str:
     return os.path.join(TRANSCRIPTS_DIR, f"{file_id}_digest_seg{seg_index:02d}.json")
@@ -963,21 +943,36 @@ def _load_digest(path: str):
 
 def _condense_chapters_for_synthesis(chapters_text: str, max_tokens: int = 900) -> str:
     """Extract dense core points from chapters for the synthesis prompt,
-    capped by an estimated TOKEN budget so the request stays under the TPM cap."""
+    capped by an estimated TOKEN budget so the request stays under the TPM cap.
+
+    A chapter whose header does not fit is dropped together with its body.
+    Previously its bullets could still squeeze into the budget and ended up
+    under the previous chapter's header and time range, so the synthesis
+    model cited the wrong timestamps for them.
+    """
     if _budget_tokens(chapters_text) <= max_tokens:
         return chapters_text
 
+    key_prefixes = ('- **Discussion', '- **Key Topics', '- Q:', '*Q:*', 'Q:',
+                    '- **Auditor Notes', '1.', '2.', '3.', '4.')
     lines = []
+    used = 0
+    chapter_kept = None          # None until the first chapter header
     for line in chapters_text.split('\n'):
-        l = line.strip()
-        if (l.startswith('### ') or l.startswith('- **Discussion') or
-                l.startswith('- **Key Topics') or l.startswith('- Q:') or
-                l.startswith('*Q:*') or l.startswith('Q:') or l.startswith('- **Auditor Notes') or
-                l.startswith('1.') or l.startswith('2.') or l.startswith('3.') or l.startswith('4.')):
-            if _budget_tokens('\n'.join(lines + [line])) <= max_tokens:
-                lines.append(line)
-        elif len(lines) > 0 and _budget_tokens('\n'.join(lines + [line])) <= max_tokens:
+        stripped = line.strip()
+        # +1 per line covers the joining newline and per-line rounding, so
+        # the running total never under-counts the joined text.
+        cost = _budget_tokens(line) + 1
+        fits = used + cost <= max_tokens
+        if stripped.startswith('### '):
+            chapter_kept = fits
+        elif chapter_kept is False:
+            continue
+        elif chapter_kept is None and not lines and not stripped.startswith(key_prefixes):
+            continue
+        if fits:
             lines.append(line)
+            used += cost
 
     condensed = '\n'.join(lines)
     if _budget_tokens(condensed) > 150:
@@ -1012,7 +1007,7 @@ def _ends_abruptly(block_body: str) -> bool:
     '10. **\"what is the output range of rel'), or unbalanced bold/quote markers.
     Skips trailing separator lines ('---') since they are structural, not content.
     """
-    lines = [l.strip() for l in block_body.rstrip().split('\n') if l.strip()]
+    lines = [ln.strip() for ln in block_body.rstrip().split('\n') if ln.strip()]
     if not lines:
         return False
     # Skip trailing separator lines to reach the last real content line.
@@ -1156,9 +1151,44 @@ def _extract_section_block(text: str, section_name: str) -> str:
     return m.group(0).strip() if m else ""
 
 
-# ============================================================
+def _better_synthesis(current, candidate):
+    """Pick the more complete of two synthesis outputs.
+
+    The "missing sections" retry used to replace the first pass outright, so
+    a retry that came back with fewer sections (or truncated) threw away a
+    better report and the truncation repairs already paid for. The retry
+    now wins only if it has no fewer required sections; ties go to the
+    retry, which was asked to fix exactly what the first pass got wrong.
+    """
+    if current is None:
+        return candidate
+    if candidate is None:
+        return current
+    if len(_has_required_sections(candidate)) <= len(_has_required_sections(current)):
+        return candidate
+    return current
+
+
+def _load_cached_synthesis(path: str):
+    """The cached synthesis at `path` if it is complete, else None.
+
+    A degraded synthesis (missing sections, a table cut mid-row) is cached
+    too, and was reused forever once every segment came from checkpoints:
+    the only way out was --force, which re-pays for every segment. An
+    incomplete cache is now regenerated while the segments stay cached.
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    if not text.strip() or _has_required_sections(text) or _has_malformed_table(text):
+        print("\n    [Pass 2/2: Synthesis] Cached synthesis is incomplete — regenerating it")
+        return None
+    return text
+
+
 #  Report generation
-# ============================================================
 
 def _build_synthesis_call(system_prompt: str, template: str, grounding: str,
                           synthesis_context: str, output_budget: int = SYNTH_MAX_TOKENS):
@@ -1184,7 +1214,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
     if not GROQ_API_KEYS:
         raise ValueError("No GROQ_API_KEYS configured in config.py!")
 
-    print(f"\n[Report Generator] Generating TA/Mentor-Grade Viva Intelligence Report...")
+    print("\n[Report Generator] Generating TA/Mentor-Grade Viva Intelligence Report...")
     print(f"    Total Transcript: {len(transcript_text)} characters")
 
     router = ModelRouter(api_keys=GROQ_API_KEYS, models=MODEL_POOL)
@@ -1460,17 +1490,14 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
         print(f"           {missing_ranges}")
         print("           Re-run the SAME command: finished segments cost 0 tokens,")
         print("           missing ones are digested, then the full report auto-assembles.")
-    elif fresh_count == 0 and not force_refresh and os.path.exists(synthesis_cache_path):
-        try:
-            with open(synthesis_cache_path, "r", encoding="utf-8") as _f:
-                synthesis_result = _f.read()
+    elif fresh_count == 0 and not force_refresh:
+        synthesis_result = _load_cached_synthesis(synthesis_cache_path)
+        if synthesis_result is not None:
             print("\n    [Pass 2/2: Synthesis] Reusing cached synthesis — 0 tokens spent")
-        except Exception:
-            synthesis_result = None
 
     if not skip_synthesis and synthesis_result is None:
         # Step 2: synthesize with token-aware budget sizing
-        print(f"\n    [Pass 2/2: Synthesis] Generating Multi-Candidate Executive Summary, Scorecard & Action Items...")
+        print("\n    [Pass 2/2: Synthesis] Generating Multi-Candidate Executive Summary, Scorecard & Action Items...")
         time.sleep(CALL_COOLDOWN_SECS)
 
         # The synthesis request is bounded by the free-tier TPM_CAP (a hard 413
@@ -1550,7 +1577,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
             fix_prompt, fix_mt = _build_synthesis_call(
                 SYNTHESIS_SYSTEM_PROMPT, fix_template, grounding, synthesis_context)
             try:
-                synthesis_result = router.call(
+                retried = router.call(
                     messages=[
                         {"role": "system", "content": SYNTHESIS_SYSTEM_PROMPT},
                         {"role": "user", "content": fix_prompt}
@@ -1560,6 +1587,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
                     allow_tpm_wait=True,
                     is_synthesis=True
                 )
+                synthesis_result = _better_synthesis(synthesis_result, retried)
             except Exception as exc:
                 print(f"        [WARN] Synthesis retry failed ({exc}) — keeping first-pass output")
             if synthesis_result is None:
@@ -1598,7 +1626,7 @@ def generate_report(transcript_text: str, file_id: str, force_refresh: bool = Fa
                     print(f"        [WARN] Missing-section generation failed ({exc}) — skipping")
                     sections = ""
                 if synthesis_result is None:
-                    print(f"    [WARN] Synthesis unavailable — report will be chapters-only")
+                    print("    [WARN] Synthesis unavailable — report will be chapters-only")
                 elif not sections.strip():
                     print(f"        [WARN] Missing sections still absent: {', '.join(missing)}")
                     missing = _has_required_sections(synthesis_result)

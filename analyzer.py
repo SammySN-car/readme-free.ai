@@ -22,11 +22,9 @@ Resume behavior:
     interrupted or quota-limited run never pays for finished work twice.
 """
 
-import sys
-sys.stdout.reconfigure(encoding='utf-8')
-sys.stderr.reconfigure(encoding='utf-8')
 import os
 import re
+import sys
 import time
 from transcript_fetcher import fetch_transcript_from_gdrive
 from report_generator import generate_report, LEAK_MARKERS, REQUIRED_SECTIONS
@@ -81,7 +79,7 @@ def validate_report(report: str) -> list:
     for m in re.finditer(r'^###\s*[`\[]?(\d{1,3}):(\d{2})', report, flags=re.MULTILINE):
         chapter_times.append(int(m.group(1)) * 60 + int(m.group(2)))
     if len(chapter_times) > 1:
-        out_of_order = sum(1 for a, b in zip(chapter_times, chapter_times[1:]) if b < a)
+        out_of_order = sum(1 for a, b in zip(chapter_times, chapter_times[1:], strict=False) if b < a)
         if out_of_order:
             warnings.append(f"{out_of_order} chapter(s) out of chronological order")
 
@@ -103,7 +101,7 @@ def process_single_link(gdrive_url: str, index: int = 1, total: int = 1,
     transcript_result = fetch_transcript_from_gdrive(gdrive_url)
 
     if not transcript_result["text"] or len(transcript_result["text"].strip()) < 50:
-        print(f"[ERROR] Transcript is too short or empty. Skipping.")
+        print("[ERROR] Transcript is too short or empty. Skipping.")
         return None
 
     print(f"    Transcript method: {transcript_result['method']}")
@@ -135,7 +133,7 @@ def process_single_link(gdrive_url: str, index: int = 1, total: int = 1,
 
     elapsed = time.time() - start_time
     print(f"\n[DONE] Link {index}/{total} processed in {elapsed:.1f} seconds")
-    print(f"    Markdown: {REPORTS_DIR}\\{transcript_result['file_id']}_report.md")
+    print(f"    Markdown: {os.path.join(REPORTS_DIR, transcript_result['file_id'] + '_report.md')}")
     print(f"    HTML Dashboard: {html_path}")
 
     return report
@@ -145,7 +143,7 @@ def process_links(links: list[str], force_refresh: bool = False):
     """Process multiple Google Drive links sequentially."""
 
     print(f"\n{'='*60}")
-    print(f"  Viva AI Analyzer")
+    print("  Viva AI Analyzer")
     print(f"  Processing {len(links)} recording(s)")
     print(f"{'='*60}")
 
@@ -168,7 +166,7 @@ def process_links(links: list[str], force_refresh: bool = False):
 
     # Print summary
     print(f"\n{'='*60}")
-    print(f"  Processing Summary")
+    print("  Processing Summary")
     print(f"{'='*60}")
     success = sum(1 for r in results if r["status"] == "success")
     failed = sum(1 for r in results if r["status"] == "failed")
@@ -180,9 +178,23 @@ def process_links(links: list[str], force_refresh: bool = False):
     print(f"{'='*60}\n")
 
 
+def read_links_file(filepath: str) -> list[str]:
+    """Links from a --file list: one per line, blank lines and '#' comments skipped.
+
+    Read as UTF-8 with an optional BOM. The platform default (cp1252 on
+    Windows) turned a Notepad BOM into "ï»¿" glued to the first link, and an
+    indented "# comment" line used to be kept as a link.
+    """
+    with open(filepath, "r", encoding="utf-8-sig") as f:
+        stripped = (line.strip() for line in f)
+        return [line for line in stripped if line and not line.startswith("#")]
+
+
 def main():
+    """CLI: analyzer.py [--force] (--login | --file links.txt | LINK...)."""
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
     # --force: ignore segment checkpoints + synthesis cache, regenerate everything
-    """Processes command-line arguments, allowing for forced refreshes, one-time login authentication, or reading links from a specified file. It validates prerequisites and then collects the list of links. Finally, it calls process_links using the collected links and the determined refresh status."""
     force_refresh = "--force" in sys.argv[1:]
     if force_refresh:
         sys.argv = [a for a in sys.argv if a != "--force"]
@@ -206,8 +218,7 @@ def main():
         if not os.path.exists(filepath):
             print(f"File not found: {filepath}")
             sys.exit(1)
-        with open(filepath, "r") as f:
-            links = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+        links = read_links_file(filepath)
     else:
         # Links passed directly as arguments
         links = sys.argv[1:]
